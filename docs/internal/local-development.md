@@ -92,7 +92,7 @@ Artifacts land in `build/visual-tests/`: `<case>.png` (full page), `actual/<case
 
 #### Cross-engine parity
 
-When `webgl2` runs in the same invocation (the `visual-gl` shard runs `webgl2,shared`; the `visual-fallback` shard runs `webgl2,canvas2d,auto-no-webgl`), every case's plot-area crop (grid hidden) from `shared` and `canvas2d` is compared with the `webgl2` crop of the same case (`scripts/cross-engine.ts`, unit tests in `tests/scripts/crossEngine.test.ts`). Without a `webgl2` run in the invocation the other renderers are only checked against the committed baselines.
+When `webgl2` runs in the same invocation (the `visual-gl` shard runs `webgl2,shared`; the `visual-canvas2d` shard runs `webgl2,canvas2d`), every case's plot-area crop (grid hidden) from `shared` and `canvas2d` is compared with the `webgl2` crop of the same case (`scripts/cross-engine.ts`, unit tests in `tests/scripts/crossEngine.test.ts`). Without a `webgl2` run in the invocation the other renderers are only checked against the committed baselines.
 
 - `shared` must match `webgl2` to 8-bit rounding: a real GPU is bit-identical, SwiftShader differs by one count in a pixel or two.
 - `canvas2d` is compared by kind (`CROSS_ENGINE_KINDS` in `scripts/visual-test.ts`; thresholds in `CROSS_ENGINE_THRESHOLDS`). Rectangles (`fill`: bars, histogram bins, translucent overlap) are compared per pixel (more than 32/255 on any channel counts, up to 0.8% of pixels). Everything with antialiased edges (`stroke`) is compared after a 3x3 box blur (up to 1%), because Canvas 2D antialiases lines where WebGL does not and pixel dilation does not forgive that. `dense-stroke` (the 100k-sample sine) allows 3%.
@@ -105,7 +105,7 @@ GPU, driver, and OS differences change anti-aliasing and text, so baselines must
 
 To regenerate baselines after an intentional rendering change, or to add a case:
 
-1. Push your branch and open or update the PR. The `Browser (visual-gl)` and `Browser (visual-fallback)` shards upload `visual-tests-visual-gl` and `visual-tests-visual-fallback` artifacts on every run (baselines come from the WebGL2 run, so `visual-tests-visual-gl`), pass or fail. (To refresh without a failing run, dispatch CI on the branch: `gh workflow run ci.yml --ref <branch>`.)
+1. Push your branch and open or update the PR. Each `Browser (visual-*)` shard uploads a `visual-tests-<shard>` artifact on every run (baselines come from the WebGL2 run, so `visual-tests-visual-gl`), pass or fail. (To refresh without a failing run, dispatch CI on the branch: `gh workflow run ci.yml --ref <branch>`.)
 2. Download the artifact: `gh run download <run-id> -n visual-tests-visual-gl -D build/ci-visual-tests`.
 3. Review `build/ci-visual-tests/actual/*.png` (and `diff/*.png` for failures) to confirm the change is intended.
 4. Copy the reviewed images over the baselines and commit them: `cp build/ci-visual-tests/actual/*.png tests/browser/visual/baselines/`. Only copy the cases you meant to change.
