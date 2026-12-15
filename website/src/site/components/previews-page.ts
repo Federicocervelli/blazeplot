@@ -1,7 +1,6 @@
-import { defineSiteDrawer } from "./site-drawer.ts";
 import { LitElement, html, type TemplateResult } from "lit";
 import { PreviewChartsController } from "../previews-controller.ts";
-import { appHref, PREVIEW_GROUPS, PREVIEWS, REPO_URL, type PreviewId, type PreviewLink } from "../shared.ts";
+import { appHref, PREVIEW_GROUPS, PREVIEWS, REPO_URL, type PreviewId } from "../shared.ts";
 import { siteStyles } from "../styles.ts";
 
 /** Fixed stage height on large screens so demos fill the viewport without nested page scrolling. */
@@ -11,76 +10,48 @@ export class BlazeplotPreviewsPage extends LitElement {
   static override styles = siteStyles;
   static override properties = {
     previewId: { type: String },
-    previewNavOpen: { state: true },
   };
 
   declare previewId: PreviewId;
-  declare private previewNavOpen: boolean;
 
   constructor() {
     super();
     this.previewId = "live";
-    this.previewNavOpen = false;
     new PreviewChartsController(this);
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    window.addEventListener("blazeplot-previews-nav-toggle", this.togglePreviewNav);
-  }
-
-  override disconnectedCallback(): void {
-    window.removeEventListener("blazeplot-previews-nav-toggle", this.togglePreviewNav);
-    super.disconnectedCallback();
+  private selectDemo(event: Event): void {
+    const select = event.currentTarget as HTMLSelectElement;
+    this.dispatchEvent(new CustomEvent("preview-select", { detail: select.value, bubbles: true, composed: true }));
   }
 
   override render(): TemplateResult {
     const selected = PREVIEWS.find((preview) => preview.id === this.previewId) ?? PREVIEWS[0]!;
     return html`
-      <site-drawer .open=${this.previewNavOpen} label="Demo navigation" @drawer-close=${this.closePreviewNav}>
-        <div class="space-y-6">${this.renderNav(selected, true)}</div>
-      </site-drawer>
-      <div class="mx-auto grid max-w-[1440px] md:grid-cols-[240px_minmax(0,1fr)]">
-        <aside class="hidden border-r border-line md:block">
-          <nav aria-label="Demos" class="sticky top-[var(--header-h)] max-h-[calc(100dvh-var(--header-h))] space-y-6 overflow-y-auto px-4 py-8">
-            ${this.renderNav(selected, false)}
+      <div class="site-wrap demos">
+        <header class="demo-header">
+          <div class="demo-picker">
+            <h1>${selected.title}</h1>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 7 6 6 6-6"/></svg>
+            <select aria-label="Choose demo" @change=${this.selectDemo}>
+              ${PREVIEW_GROUPS.map(group => html`
+                <optgroup label=${group}>
+                  ${PREVIEWS.filter(item => item.group === group).map(item => html`
+                    <option value=${item.id} .selected=${selected.id === item.id}>${item.title}</option>
+                  `)}
+                </optgroup>
+              `)}
+            </select>
+          </div>
+          <nav aria-label="Demo resources">
+            <a href=${appHref(`docs/${selected.docs}`)}>Guide</a>
+            <a href=${`${REPO_URL}/blob/main/website/src/site/previews/${selected.source}`} target="_blank" rel="noreferrer">Source ↗</a>
           </nav>
-        </aside>
-        <div class="min-w-0 px-4 pb-12 pt-6 sm:px-8 md:pt-8">
-          <header class="mb-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
-            <div class="max-w-[720px]">
-              <p class="eyebrow mb-2">${selected.group}</p>
-              <h1 class="text-2xl font-semibold tracking-[-0.02em] text-fg">${selected.title}</h1>
-              <p class="mt-2 text-sm leading-relaxed text-fg-2">${selected.description}</p>
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <a class="btn btn-sm" href=${appHref(`docs/${selected.docs}`)}>Read the guide</a>
-              <a class="btn btn-sm btn-ghost" href=${`${REPO_URL}/blob/main/website/src/site/previews/${selected.source}`} target="_blank" rel="noreferrer">
-                View source
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" /></svg>
-              </a>
-            </div>
-          </header>
-          ${this.renderSelectedPreview(selected.id)}
-        </div>
+          <p>${selected.description}</p>
+        </header>
+        ${this.renderSelectedPreview(selected.id)}
       </div>
     `;
-  }
-
-  private renderNav(selected: PreviewLink, closeOnSelect: boolean): TemplateResult[] {
-    return PREVIEW_GROUPS.map((group) => html`
-      <div>
-        <h2 class="side-heading">${group}</h2>
-        <ul>
-          ${PREVIEWS.filter((preview) => preview.group === group).map((preview) => html`
-            <li>
-              <a href=${appHref(`previews/${preview.id}`)} aria-current=${preview.id === selected.id ? "page" : "false"} class="side-link"
-                @click=${closeOnSelect ? this.closePreviewNav : undefined}>${preview.title}</a>
-            </li>
-          `)}
-        </ul>
-      </div>
-    `);
   }
 
   private renderSelectedPreview(id: PreviewId): TemplateResult {
@@ -110,7 +81,7 @@ export class BlazeplotPreviewsPage extends LitElement {
       <section data-live-preview-root class="stage flex min-h-[620px] flex-col ${STAGE_HEIGHT}" aria-label="Live performance demo">
         <div class="relative min-h-[300px] flex-1">
           <div data-preview-chart="live" class="absolute inset-0"></div>
-          <div data-live-overlay hidden class="absolute left-3 top-3 z-40 max-w-[calc(100%-24px)] overflow-x-auto whitespace-pre rounded-md border border-line bg-raised/90 px-3 py-2 font-mono text-[11px] leading-relaxed text-fg-2 backdrop-blur-sm"><span data-live-overlay-text>BlazePlot booting...</span></div>
+          <div data-live-overlay hidden class="absolute left-3 top-3 z-40 max-w-[calc(100%-24px)] overflow-x-auto whitespace-pre-wrap rounded-md border border-line bg-raised/90 px-3 py-2 font-mono text-[11px] leading-relaxed text-fg-2 backdrop-blur-sm"><span data-live-overlay-text>BlazePlot booting...</span></div>
         </div>
         <div class="stage-bar bottom" aria-label="Demo controls" role="group">
           <label class="field">View samples
@@ -140,7 +111,7 @@ export class BlazeplotPreviewsPage extends LitElement {
               </label>
               <label class="switch"><input data-live-sync-x type="checkbox" checked /> Sync X, Y-only zoom</label>
               <span class="flex flex-wrap gap-2">
-                <button data-live-perf-toggle type="button" class="btn btn-sm">Hide stats</button>
+                <button data-live-perf-toggle type="button" class="btn btn-sm">Show stats</button>
                 <button data-live-copy type="button" class="btn btn-sm" aria-label="Copy stats">Copy stats</button>
                 <button data-live-screenshot type="button" class="btn btn-sm">Screenshot</button>
               </span>
@@ -232,18 +203,9 @@ export class BlazeplotPreviewsPage extends LitElement {
       </section>
     `;
   }
-
-  private readonly togglePreviewNav = (): void => {
-    this.previewNavOpen = !this.previewNavOpen;
-  };
-
-  private readonly closePreviewNav = (): void => {
-    this.previewNavOpen = false;
-  };
 }
 
 export function defineBlazeplotPreviewsPage(): void {
-  defineSiteDrawer();
   if (!customElements.get("blazeplot-previews")) {
     customElements.define("blazeplot-previews", BlazeplotPreviewsPage);
   }

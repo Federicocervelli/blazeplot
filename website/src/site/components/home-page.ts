@@ -1,84 +1,112 @@
 import { copyCode } from "../copy-code.ts";
-import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { LitElement, html, svg, unsafeCSS, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
-import { Chart, OhlcRingBuffer, StaticDataset, UniformRingBuffer, type ViewportPolicy } from "../../../../src/index.ts";
+import { Chart, UniformRingBuffer } from "../../../../src/index.ts";
 import { crosshairPlugin } from "../../../../src/plugins/crosshair.ts";
 import { interactionsPlugin } from "../../../../src/plugins/interactions.ts";
-import { tooltipPlugin } from "../../../../src/plugins/tooltip.ts";
 import benchmarks from "../../../../benchmarks/latest.json";
 import { renderMarkdown } from "../../markdown.ts";
-import { demoOhlcValues, demoSignal, lineData } from "../charts/signals.ts";
 import { showChartFallback } from "../charts/dom.ts";
-import { SITE_SERIES, siteChartOptions } from "../charts/options.ts";
+import { siteChartOptions } from "../charts/options.ts";
+import homeCss from "../home.css?inline";
 import { siteStyles } from "../styles.ts";
-import { appHref, PREVIEWS, type HomeChartMode, type HomeDataMode } from "../shared.ts";
+import { appHref, PREVIEWS, PREVIEW_GROUPS } from "../shared.ts";
+
+const WAVE = html`
+  <svg class="wave" viewBox="0 0 1440 370" preserveAspectRatio="none" aria-hidden="true">
+    ${Array.from({ length: 64 }, (_, i) => svg`
+      <path d=${`M-20 ${70 + i * 3} C320 ${390 - i * 4} 430 ${20 + i * 5} 785 ${158 + i * 3} S1220 ${270 - i * 5} 1460 ${32 + i * 4}`}/>`)}
+  </svg>`;
+
+const COLORS = ["#ff692e", "#55baff", "#41dfac"];
+
+// Layer broad peaks and short bursts so the same sample always has the same value.
+function channelValue(x: number, index: number): number {
+  const t = x + index * 64;
+  const peak = (1 + Math.sin(t / 22) * 0.7 + Math.sin(t / 9) * 0.3) / 2;
+  const burst = Math.sin(t * 43.8) * Math.sin(t * 1.71) + Math.cos(t * 0.53) * 0.5;
+  return 42 - index * 18 + (44 - index * 9) * peak + (4 + peak * 5) * burst;
+}
 
 const QUICK_START = `\`\`\`ts
 import { Chart } from "blazeplot";
-import { tooltipPlugin } from "blazeplot/plugins/tooltip";
 
-const chart = new Chart(document.getElementById("chart")!, {
-  followX: { window: 60_000 },
-  autoFitY: true,
-  plugins: [tooltipPlugin()],
-});
-
-const cpu = chart.addLine({ capacity: 100_000, name: "cpu" });
-chart.start();
-
-socket.addEventListener("message", (event) => {
-  const { time, value } = JSON.parse(event.data);
-  cpu.append({ x: time, y: value });
-});
-\`\`\``;
-
-const FEATURES: ReadonlyArray<{ label: string; title: string; body: string }> = [
-  { label: "01", title: "Drawn on the GPU", body: "Lines, areas, bars, scatter, OHLC, and candlesticks are WebGL2 draw calls. The DOM only holds axis labels and the plugin UI you opt into." },
-  { label: "02", title: "Level of detail built in", body: "Each frame reduces the visible range to min/max buckets per pixel through a segment tree, so spikes survive and a 10M-point series still pans at display refresh rate." },
-  { label: "03", title: "Made for streams", body: "Fixed-capacity ring buffers, a uniform-rate shortcut for evenly spaced samples, and a follow-latest viewport that pauses while someone is inspecting history." },
-  { label: "04", title: "Pay for what you import", body: "Tooltip, legend, crosshair, navigator, annotations, selection, and flamegraph ship as separate subpath entries. No runtime dependencies." },
-];
-
-interface BenchRow { readonly library: string; readonly name: string; readonly value: number }
-
-interface BenchResult { readonly library: string; readonly ok: boolean; readonly metrics?: Record<string, { readonly median: number } | undefined> }
-
-function benchmarkRows(scenarioName: string, metric: "fps" | "work"): BenchRow[] {
-  const scenario = (benchmarks.scenarios as ReadonlyArray<{ readonly name: string; readonly results: readonly BenchResult[] }>).find((candidate) => candidate.name === scenarioName);
-  if (!scenario) return [];
-  const libraries = benchmarks.libraries as Record<string, { name: string; version: string }>;
-  const metricId = metric === "fps" ? "rafFps" : "workP95Ms";
-  return scenario.results.flatMap((result) => {
-    const value = result.metrics?.[metricId]?.median;
-    if (!result.ok || value === undefined) return [];
-    return [{ library: result.library, name: libraries[result.library]?.name ?? result.library, value }];
+export function plotCPU(
+  el: HTMLElement,
+  socket: WebSocket,
+) {
+  const chart = new Chart(el, {
+    followX: { window: 60_000 },
+    autoFitY: true,
   });
-}
-
-export class BlazeplotHomePage extends LitElement {
-  static override styles = siteStyles;
-  static override properties = {
-    homeDataMode: { state: true },
-    homeChartMode: { state: true },
-    followingLive: { state: true },
-    chartFailed: { state: true },
+  const cpu = chart.addLine({
+    capacity: 100_000,
+  });
+  const onSample = (event: MessageEvent) => {
+    const { time, value } =
+      JSON.parse(event.data);
+    cpu.append({ x: time, y: value });
   };
 
-  declare private homeDataMode: HomeDataMode;
-  declare private homeChartMode: HomeChartMode;
+  chart.start();
+  socket.addEventListener("message", onSample);
+  return () => {
+    socket.removeEventListener("message", onSample);
+    chart.dispose();
+  };
+}
+\`\`\``;
+
+const COMPARISONS = [
+  { label: "Pan", scenario: "line-10m-accelerated-pan", metric: "rafFps", title: "10M points · accelerated pan", measure: "Frames per second" },
+  { label: "Stream", scenario: "line-1m-stream", metric: "workP95Ms", title: "1M points · live stream", measure: "Main-thread time per frame (p95)" },
+  { label: "First render", scenario: "line-1m-static", metric: "readyMs", title: "1M points · static line", measure: "Time to first frame" },
+] as const;
+
+type Comparison = typeof COMPARISONS[number];
+interface BenchResult {
+  readonly library: string;
+  readonly ok: boolean;
+  readonly metrics?: Record<string, { readonly median: number } | undefined>;
+}
+
+function readComparison(comparison: Comparison) {
+  const scenario = benchmarks.scenarios.find(item => item.name === comparison.scenario);
+  const libraries: Record<string, { name: string; version: string }> = benchmarks.libraries;
+  const results: readonly BenchResult[] = scenario?.results ?? [];
+  const rows = results.flatMap(result => {
+    const value = result.metrics?.[comparison.metric]?.median;
+    if (!result.ok || value === undefined || !Number.isFinite(value)) return [];
+    return [{ id: result.library, name: libraries[result.library]?.name ?? result.library, value }];
+  });
+  // Five equal intervals with round labels and a common zero for every library.
+  const peak = Math.max(0, ...rows.map(row => row.value));
+  const magnitude = 10 ** Math.floor(Math.log10((peak || 1) / 5));
+  const step = Math.ceil(peak / 5 / magnitude) * magnitude || 1;
+  return { ...benchmarks.metrics[comparison.metric], ...comparison, rows, step };
+}
+
+const comparisons = COMPARISONS.map(readComparison).filter(item => item.rows.length);
+const benchDate = new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })
+  .format(new Date(benchmarks.generatedAt));
+
+export class BlazeplotHomePage extends LitElement {
+  static override styles = [siteStyles, unsafeCSS(homeCss)];
+  static override properties = { followingLive: { state: true }, comparisonIndex: { state: true } };
+
+  declare private comparisonIndex: number;
+
   private homeChart: Chart | null = null;
   declare private followingLive: boolean;
-  declare private chartFailed: boolean;
-  private resumeLive: (() => void) | null = null;
-  private readonly quickStartHtml = renderMarkdown(QUICK_START);
 
   constructor() {
     super();
-    this.chartFailed = false;
-    this.followingLive = true;
-    this.homeDataMode = "streaming";
-    this.homeChartMode = "multi";
+    this.comparisonIndex = 0;
+    this.followingLive = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
+
+  private resumeLive: (() => void) | null = null;
+  private readonly quickStartHtml = renderMarkdown(QUICK_START);
   private homeStreamRaf = 0;
   private unsubscribeHomeState: (() => void) | null = null;
 
@@ -87,18 +115,13 @@ export class BlazeplotHomePage extends LitElement {
     super.disconnectedCallback();
   }
 
-  override updated(changedProperties: PropertyValues): void {
-    if (changedProperties.has("homeDataMode") || changedProperties.has("homeChartMode")) {
-      this.disposeHomeChart();
-      this.chartFailed = false;
-    }
+  override firstUpdated(): void {
     this.mountHomeChart();
   }
 
   override render(): TemplateResult {
     return html`
       ${this.renderHero()}
-      ${this.renderFeatures()}
       ${this.renderQuickStart()}
       ${this.renderBenchmarks()}
       ${this.renderDemos()}
@@ -106,22 +129,17 @@ export class BlazeplotHomePage extends LitElement {
   }
 
   private renderHero(): TemplateResult {
-    const segmented = <T extends string>(label: string, attr: string, value: T, options: ReadonlyArray<[T, string]>, onSelect: (value: T) => void): TemplateResult => html`
-      <div class="segmented" role="group" aria-label=${label}>
-        ${options.map(([option, text]) => html`<button type="button" data-home-option=${`${attr}:${option}`} aria-pressed=${value === option ? "true" : "false"} @click=${() => onSelect(option)}>${text}</button>`)}
-      </div>`;
     return html`
-      <section class="relative overflow-hidden">
-        <div class="pointer-events-none absolute inset-0 opacity-[0.55] [background-image:linear-gradient(to_right,var(--color-line)_1px,transparent_1px),linear-gradient(to_bottom,var(--color-line)_1px,transparent_1px)] [background-size:48px_48px] [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" aria-hidden="true"></div>
-        <div class="relative mx-auto grid max-w-[1200px] gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center lg:gap-14 lg:pb-24 lg:pt-20">
-          <div>
-            <h1 class="text-[40px] font-semibold leading-[1.05] tracking-[-0.03em] text-fg sm:text-[52px]">Charts for data that<br class="hidden sm:block" /> doesn’t fit on screen.</h1>
-            <p class="mt-5 max-w-[34rem] text-[17px] leading-relaxed text-fg-2">BlazePlot renders on the GPU, reduces millions of samples to what each pixel can show, and keeps the DOM out of the render loop. Built for dense history and live feeds.</p>
-            <div class="mt-8 flex flex-wrap items-center gap-3">
+      <section class="hero" data-enter>
+        ${WAVE}
+        <div class="site-wrap hero-grid">
+          <div class="intro">
+            <h1>Real-time charts<br>for <em>JavaScript.</em></h1>
+            <div class="actions">
               <a class="btn btn-primary btn-lg" href=${appHref("docs/overview")}>Get started</a>
-              <a class="btn btn-lg" href=${appHref("previews")}>Browse demos</a>
+              <a class="btn btn-lg" href=${appHref("previews")}>View demos</a>
             </div>
-            <div class="code-block home-install-code mt-8 max-w-[22rem]" @click=${copyCode}>
+            <div class="code-block home-install-code" @click=${copyCode}>
               <div class="flex items-center">
                 <pre class="flex-1 py-2.5!"><span class="select-none text-fg-3">$ </span><code>npm install blazeplot</code></pre>
                 <button type="button" class="home-copy-button icon-btn mr-1" data-copy-code data-copy-state="ready" aria-label="Copy install command" title="Copy command">
@@ -132,41 +150,12 @@ export class BlazeplotHomePage extends LitElement {
               </div>
               <span class="sr-only" role="status" aria-live="polite"></span>
             </div>
-            <div class="home-badges mt-5 flex flex-wrap items-center gap-2" data-home-badges>
-              <a href="https://www.npmjs.com/package/blazeplot" target="_blank" rel="noreferrer noopener"><img src="https://img.shields.io/npm/dm/blazeplot?style=flat-square&label=npm%20downloads&color=cb3837&logo=npm" alt="npm downloads per month" height="20" class="block h-5 w-auto" /></a>
-              <a href="https://github.com/sponsors/Federicocervelli" target="_blank" rel="noreferrer noopener"><img src="https://img.shields.io/badge/sponsor-GitHub%20Sponsors-ea4aaa?style=flat-square&logo=githubsponsors" alt="Sponsor BlazePlot on GitHub Sponsors" height="20" class="block h-5 w-auto" /></a>
-            </div>
           </div>
-          <div class="stage min-w-0 shadow-[0_24px_80px_-32px_rgb(0_0_0/0.9)]">
-            <div class="stage-bar top justify-between">
-              ${segmented<HomeChartMode>("Chart type", "mode", this.homeChartMode, [["multi", "Multi"], ["line", "Line"], ["ohlc", "OHLC"]], (mode) => { this.homeChartMode = mode; })}
-              <div class="flex items-center gap-2">
-                ${this.homeDataMode === "streaming" && !this.chartFailed && !this.followingLive
-                  ? html`<button type="button" class="btn btn-sm" data-home-resume @click=${() => this.resumeLive?.()}>Resume live</button>`
-                  : nothing}
-                ${segmented<HomeDataMode>("Data source", "data", this.homeDataMode, [["streaming", "Live"], ["static", "Static"]], (mode) => { this.homeDataMode = mode; })}
-              </div>
-            </div>
-            <div data-home-chart class="h-[280px] w-full sm:h-[340px] lg:h-[380px]"></div>
-          </div>
-        </div>
-      </section>
-    `;
-  }
-
-  private renderFeatures(): TemplateResult {
-    return html`
-      <section aria-labelledby="features-title">
-        <div class="mx-auto max-w-[1200px] px-5 py-20 sm:px-8">
-          <h2 id="features-title" class="sr-only">What BlazePlot does</h2>
-          <div class="grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-            ${FEATURES.map((feature) => html`
-              <div class="bg-bg p-6">
-                <p class="font-mono text-xs text-flame">${feature.label}</p>
-                <h3 class="mt-3 text-base font-semibold text-fg">${feature.title}</h3>
-                <p class="mt-2 text-sm leading-relaxed text-fg-2">${feature.body}</p>
-              </div>
-            `)}
+          <div class="home-plot">
+            <div data-home-chart></div>
+            ${!this.followingLive ? html`
+              <button type="button" class="btn" data-home-resume @click=${() => this.resumeLive?.()}>Resume live</button>
+            ` : nothing}
           </div>
         </div>
       </section>
@@ -176,20 +165,12 @@ export class BlazeplotHomePage extends LitElement {
   private renderQuickStart(): TemplateResult {
     return html`
       <section>
-        <div class="mx-auto grid max-w-[1200px] gap-10 px-5 py-20 sm:px-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:gap-16">
+        <div class="site-wrap grid items-center gap-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:gap-16">
           <div>
-            <p class="eyebrow mb-3">Quick start</p>
-            <h2 class="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-fg">A live chart in a dozen lines.</h2>
-            <p class="mt-4 text-fg-2">Give it a sized element, add a series, and append samples as they arrive. The viewport follows the newest minute and Y fits whatever is visible.</p>
-            <ul class="mt-6 space-y-3 text-sm text-fg-2">
-              <li class="flex gap-3"><span class="mt-[9px] h-px w-3 shrink-0 bg-flame"></span><span>Typed helpers for every series kind: <code class="font-mono text-[13px] text-fg">addLine</code>, <code class="font-mono text-[13px] text-fg">addArea</code>, <code class="font-mono text-[13px] text-fg">addBar</code>, <code class="font-mono text-[13px] text-fg">addCandlestick</code>…</span></li>
-              <li class="flex gap-3"><span class="mt-[9px] h-px w-3 shrink-0 bg-flame"></span><span>Datasets accept typed arrays, plain arrays, or object rows.</span></li>
-              <li class="flex gap-3"><span class="mt-[9px] h-px w-3 shrink-0 bg-flame"></span><span>Call <code class="font-mono text-[13px] text-fg">chart.dispose()</code> when the element goes away.</span></li>
-            </ul>
-            <div class="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <a class="link" href=${appHref("docs/overview")}>Read the overview</a>
-              <a class="link" href=${appHref("docs/examples")}>More examples</a>
-            </div>
+            <h2>WebSocket stream</h2>
+            <p class="mt-5 max-w-[38ch] text-lg text-fg-2">Send each CPU reading as <code>{ time, value }</code> with a timestamp in milliseconds. The chart follows the last minute and stores up to 100,000 samples.</p>
+            <p class="mt-4 max-w-[38ch] text-fg-2">Call the returned function on unmount to detach the listener and dispose of the chart.</p>
+            <a class="link mt-4" href=${appHref("docs/live-data")}>Streaming API</a>
           </div>
           <div class="article min-w-0 [&_.code-block]:my-0" @click=${copyCode}>${unsafeHTML(this.quickStartHtml)}</div>
         </div>
@@ -198,42 +179,47 @@ export class BlazeplotHomePage extends LitElement {
   }
 
   private renderBenchmarks(): TemplateResult {
-    const fps = benchmarkRows("line-10m-accelerated-pan", "fps");
-    const work = benchmarkRows("line-1m-stream", "work");
-    if (fps.length === 0 || work.length === 0) return html``;
-    const version = (benchmarks.libraries as Record<string, { version: string }>).blazeplot?.version ?? "";
-    const date = new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(benchmarks.generatedAt));
-    const bars = (rows: readonly BenchRow[], unit: string, higherIsBetter: boolean): TemplateResult => {
-      const max = Math.max(...rows.map((row) => row.value));
-      const best = higherIsBetter ? Math.max(...rows.map((row) => row.value)) : Math.min(...rows.map((row) => row.value));
-      return html`<dl class="space-y-3">${rows.map((row) => html`
-        <div class="grid grid-cols-[84px_minmax(0,1fr)_76px] items-center gap-3 text-sm">
-          <dt class=${row.library === "blazeplot" ? "font-medium text-fg" : "text-fg-2"}>${row.name}</dt>
-          <div class="h-2 rounded-full bg-surface" aria-hidden="true"><div class="h-2 rounded-full ${row.library === "blazeplot" ? "bg-flame" : "bg-line-strong"}" style=${`width:${Math.max(2, (row.value / max) * 100)}%`}></div></div>
-          <dd class="whitespace-nowrap text-right font-mono text-xs ${row.value === best ? "text-fg" : "text-fg-3"}">${row.value.toFixed(1)} ${unit}</dd>
-        </div>`)}</dl>`;
-    };
+    const current = comparisons[this.comparisonIndex];
+    if (!current) return html``;
+    const { rows, unit, step } = current;
+    const format = new Intl.NumberFormat("en-US", { maximumFractionDigits: unit === "fps" ? 1 : 3 });
     return html`
-      <section aria-labelledby="bench-title">
-        <div class="mx-auto max-w-[1200px] px-5 py-20 sm:px-8">
-          <div class="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p class="eyebrow mb-3">Benchmarks</p>
-              <h2 id="bench-title" class="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-fg">How it compares.</h2>
+      <section class="bench" aria-labelledby="bench-title">
+        <div class="site-wrap">
+          <div class="bench-heading">
+            <h2 id="bench-title">Benchmarks</h2>
+            <a class="link" href=${appHref("docs/benchmarks")}>Full results <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="bench-modes" role="group" aria-label="Benchmark scenario">
+            ${comparisons.map((item, index) => html`
+              <button type="button" aria-pressed=${index === this.comparisonIndex ? "true" : "false"}
+                @click=${() => { this.comparisonIndex = index; }}>${item.label}</button>
+            `)}
+          </div>
+          <div aria-live="polite" aria-atomic="true">
+            <div class="bench-measure">
+              <h3>${current.title}</h3>
+              <span>${current.measure} · ${current.direction === "max" ? "higher" : "lower"} is better</span>
             </div>
-            <a class="link text-sm" href=${appHref("docs/benchmarks")}>Full results and method</a>
+            <dl class="bench-plot">
+              ${rows.map(row => html`
+                <div class="bench-row" data-library=${row.id}>
+                  <dt>${row.name}</dt>
+                  <dd>
+                    <span class="bench-track" aria-hidden="true"><span style=${`width:${row.value / (5 * step) * 100}%`}></span></span>
+                    <span class="bench-value">${format.format(row.value)} <small>${unit}</small></span>
+                  </dd>
+                </div>
+              `)}
+            </dl>
+            <div class="bench-scale" aria-hidden="true">
+              ${Array.from({ length: 6 }, (_, index) => html`<span>${format.format(index * step)}</span>`)}
+            </div>
           </div>
-          <div class="mt-10 grid gap-6 md:grid-cols-2">
-            <figure class="rounded-xl border border-line bg-raised p-6">
-              <figcaption class="mb-5"><span class="block font-medium text-fg">Panning a 10M-point line</span><span class="text-sm text-fg-3">Frames per second, higher is better</span></figcaption>
-              ${bars(fps, "fps", true)}
-            </figure>
-            <figure class="rounded-xl border border-line bg-raised p-6">
-              <figcaption class="mb-5"><span class="block font-medium text-fg">Streaming into a 1M-point line</span><span class="text-sm text-fg-3">Per-frame work p95 in ms, lower is better</span></figcaption>
-              ${bars(work, "ms", false)}
-            </figure>
+          <div class="bench-run">
+            <span>BlazePlot ${benchmarks.libraries.blazeplot.version} · Chrome · ${benchmarks.environment.machine.cpuModel.trim()}</span>
+            <span>Median of ${benchmarks.options.runs} runs · ${benchDate}</span>
           </div>
-          <p class="mt-5 text-xs text-fg-3">Headed Chrome, ${benchmarks.environment.machine.cpuModel}, ${date}. BlazePlot ${version}. Reproduce with <code class="font-mono">bun run bench:compare</code>.</p>
         </div>
       </section>
     `;
@@ -242,63 +228,39 @@ export class BlazeplotHomePage extends LitElement {
   private renderDemos(): TemplateResult {
     return html`
       <section aria-labelledby="demos-title">
-        <div class="mx-auto max-w-[1200px] px-5 py-20 sm:px-8">
-          <div class="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p class="eyebrow mb-3">Demos</p>
-              <h2 id="demos-title" class="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-fg">Live demos.</h2>
-            </div>
-            <a class="link text-sm" href=${appHref("previews")}>All demos</a>
+        <div class="site-wrap">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="demos-title">Demos</h2>
+            <a class="link" href=${appHref("docs/examples")}>Code examples</a>
           </div>
-          <ul class="mt-10 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
-            ${PREVIEWS.map((preview) => html`
-              <li class="bg-bg">
-                <a href=${appHref(`previews/${preview.id}`)} class="group flex h-full flex-col gap-2 p-5 hover:bg-raised">
-                  <span class="flex items-center justify-between">
-                    <span class="font-medium text-fg">${preview.title}</span>
-                    <span class="font-mono text-[11px] text-fg-3">${preview.group}</span>
-                  </span>
-                  <span class="line-clamp-2 text-sm text-fg-2">${preview.description}</span>
-                </a>
-              </li>
-            `)}
-          </ul>
+          ${PREVIEW_GROUPS.map(group => html`
+            <div class="demo-row">
+              <h3>${group}</h3>
+              <ul>
+                ${PREVIEWS.filter(preview => preview.group === group).map(preview => html`
+                  <li><a href=${appHref(`previews/${preview.id}`)}>${preview.title}</a></li>
+                `)}
+              </ul>
+            </div>
+          `)}
         </div>
       </section>
     `;
   }
 
   private mountHomeChart(): void {
-    if (this.homeChart || this.chartFailed) return;
     const target = this.renderRoot.querySelector<HTMLElement>("[data-home-chart]");
     if (!target) return;
 
-    const initialCount = 420;
-    let nextX = initialCount;
-    this.followingLive = this.homeDataMode === "streaming";
-    const homeViewport = (xMin: number, xMax: number): { xMin: number; xMax: number; yMin: number; yMax: number } => {
-      const yRange = this.homeChartMode === "ohlc" ? this.homeOhlcYRange(xMin, xMax) : { yMin: -1.35, yMax: 1.35 };
-      return { xMin, xMax, ...yRange };
-    };
-    const resetViewport = (): { xMin: number; xMax: number; yMin: number; yMax: number } => {
-      if (this.homeDataMode === "streaming") {
-        return homeViewport(nextX - initialCount, nextX - 1);
-      }
-      return homeViewport(0, initialCount - 1);
-    };
-    const viewportPolicy: ViewportPolicy = {
-      beforeRender: (camera) => {
-        if (this.homeChart?.getFollowXState() !== "following") return;
-        const { yMin, yMax } = homeViewport(nextX - initialCount, nextX - 1);
-        camera.setViewport({ yMin, yMax });
-      },
-    };
-
+    const span = 419;
+    let scrollX = 0;
+    // Keep one sample beyond the right edge so the area reaches it between appends.
+    let nextX = span + 2;
+    const resetViewport = () => ({ xMin: scrollX, xMax: scrollX + span, yMin: -6, yMax: 106 });
     try {
       const chart = new Chart(target, siteChartOptions({
-        viewportPolicy,
+        grid: true,
         axes: { x: { position: "outside" }, y: { position: "outside" } },
-        hover: { mode: "nearest-x", group: "x" },
         plugins: [
           interactionsPlugin({
             // Wheel and trackpad scrolling stay with the page on the landing hero.
@@ -311,111 +273,59 @@ export class BlazeplotHomePage extends LitElement {
             doubleTapReset: true,
             resetViewport,
           }),
-          ...(this.homeChartMode === "multi"
-            ? [tooltipPlugin({ mode: "nearest-x", group: "x" })]
-            : [crosshairPlugin({ mode: "crosshair", axis: "xy", snap: "nearest-x" })]),
+          crosshairPlugin({ mode: "crosshair", axis: "xy", snap: "nearest-x" }),
         ],
       }));
 
       this.homeChart = chart;
-      const stream = this.addHomeSeries(chart, initialCount);
+      const series = COLORS.map((color, index) => {
+        const dataset = new UniformRingBuffer((span + 1) * 2);
+        for (let x = 0; x < nextX; x++) dataset.push(x, channelValue(x, index));
+        return chart.addArea({ dataset }, { color, fillColor: color + "18", lineWidth: 1.6 });
+      });
       chart.setViewport(resetViewport());
-      if (stream) chart.followX({ window: initialCount - 1, pauseOnInteraction: true });
-      this.unsubscribeHomeState = chart.subscribe("render", () => { this.followingLive = chart.getFollowXState() === "following"; });
-      chart.start();
+      const canvas = target.querySelector("canvas")!;
+      // Fractional pixel shifts change the coverage of steep segments on every frame.
+      // Follow the clock alone (not the extra sample), snapping only the displayed offset.
+      chart.followX({
+        window: span,
+        series: [],
+        currentX: () => {
+          const pixelsPerSample = canvas.width / span;
+          return span + Math.floor(scrollX * pixelsPerSample) / pixelsPerSample;
+        },
+        pauseOnInteraction: true,
+      });
+      if (!this.followingLive) chart.setFollowXPaused(true);
+      this.unsubscribeHomeState = chart.subscribe("followxchange", ({ state }) => {
+        this.followingLive = state === "following";
+      });
       this.resumeLive = () => {
         chart.setViewport(resetViewport());
         chart.setFollowXPaused(false);
       };
+      chart.start();
 
-      if (stream) {
-        const pointsPerSecond = 180;
-        let carry = 0;
-        let lastFrame = performance.now();
-        const frame = (now: number): void => {
-          const elapsed = Math.min(80, now - lastFrame);
-          lastFrame = now;
-          carry += (elapsed / 1000) * pointsPerSecond;
-          const points = Math.floor(carry);
-          carry -= points;
-          for (let i = 0; i < points; i += 1) stream.append(nextX++);
-          this.homeStreamRaf = requestAnimationFrame(frame);
-        };
+      const pointsPerSecond = 24;
+      let lastFrame = performance.now();
+      const frame = (now: number): void => {
+        const elapsed = Math.min(80, now - lastFrame);
+        lastFrame = now;
+        if (chart.getFollowXState() === "following") {
+          scrollX += (elapsed / 1000) * pointsPerSecond;
+          while (nextX <= scrollX + span + 1) {
+            series.forEach((item, index) => item.append({ x: nextX, y: channelValue(nextX, index) }));
+            nextX++;
+          }
+        }
         this.homeStreamRaf = requestAnimationFrame(frame);
-      }
+      };
+      this.homeStreamRaf = requestAnimationFrame(frame);
     } catch (error) {
       this.disposeHomeChart();
-      this.chartFailed = true;
+      this.followingLive = true;
       showChartFallback(target, error);
     }
-  }
-
-  private addHomeSeries(chart: Chart, count: number): { append: (x: number) => void } | null {
-    if (this.homeChartMode === "ohlc") return this.addHomeOhlcSeries(chart, count);
-    if (this.homeChartMode === "multi") return this.addHomeMultiSeries(chart, count);
-    return this.addHomeLineSeries(chart, count);
-  }
-
-  private addHomeLineSeries(chart: Chart, count: number): { append: (x: number) => void } | null {
-    if (this.homeDataMode === "streaming") {
-      const dataset = new UniformRingBuffer(count * 2);
-      for (let i = 0; i < count; i += 1) dataset.push(i, demoSignal(i, 0));
-      const series = chart.addLine({ dataset, name: "signal" }, { color: SITE_SERIES.flame, lineWidth: 2 });
-      return { append: (x) => series.append({ x, y: demoSignal(x, 0) }) };
-    }
-
-    const { x, y } = lineData(count);
-    chart.addLine({ dataset: new StaticDataset(x, y), name: "signal" }, { color: SITE_SERIES.flame, lineWidth: 2 });
-    return null;
-  }
-
-  private addHomeMultiSeries(chart: Chart, count: number): { append: (x: number) => void } | null {
-    const colors = [SITE_SERIES.flame, SITE_SERIES.sky, SITE_SERIES.mint] as const;
-    if (this.homeDataMode === "streaming") {
-      const datasets = colors.map(() => new UniformRingBuffer(count * 2));
-      for (let i = 0; i < count; i += 1) datasets.forEach((dataset, index) => dataset.push(i, demoSignal(i, index)));
-      const series = datasets.map((dataset, index) => chart.addLine({ dataset, name: `series ${index + 1}` }, { color: colors[index]!, lineWidth: 1.5 }));
-      return { append: (x) => series.forEach((item, index) => item.append({ x, y: demoSignal(x, index) })) };
-    }
-
-    for (let series = 0; series < colors.length; series += 1) {
-      const { x, y } = lineData(count, series);
-      chart.addLine({ dataset: new StaticDataset(x, y), name: `series ${series + 1}` }, { color: colors[series]!, lineWidth: 1.5 });
-    }
-    return null;
-  }
-
-  private addHomeOhlcSeries(chart: Chart, count: number): { append: (x: number) => void } | null {
-    const dataset = new OhlcRingBuffer(this.homeDataMode === "streaming" ? count * 2 : count);
-    for (let i = 0; i < count; i += 1) this.pushHomeOhlc(dataset, i);
-    const series = chart.addOhlc(
-      { dataset, name: "ohlc" },
-      { color: [0.78, 0.76, 0.72, 1], upColor: SITE_SERIES.mint, downColor: SITE_SERIES.flame, wickColor: [0.6, 0.57, 0.54, 1], tickWidth: 0.7 },
-    );
-    return this.homeDataMode === "streaming" ? { append: (x) => {
-      const [open, high, low, close] = demoOhlcValues(x);
-      series.append({ x, open, high, low, close });
-    } } : null;
-  }
-
-  private pushHomeOhlc(dataset: OhlcRingBuffer, x: number): void {
-    const [open, high, low, close] = demoOhlcValues(x);
-    dataset.push(x, open, high, low, close);
-  }
-
-  private homeOhlcYRange(xMin: number, xMax: number): { yMin: number; yMax: number } {
-    const start = Math.max(0, Math.floor(xMin));
-    const end = Math.max(start + 1, Math.ceil(xMax));
-    let min = Infinity;
-    let max = -Infinity;
-    for (let x = start; x <= end; x += 1) {
-      const [, high, low] = demoOhlcValues(x);
-      min = Math.min(min, low);
-      max = Math.max(max, high);
-    }
-    if (!Number.isFinite(min) || !Number.isFinite(max)) return { yMin: -1.35, yMax: 1.35 };
-    const padding = Math.max(1, (max - min) * 0.12);
-    return { yMin: min - padding, yMax: max + padding };
   }
 
   private disposeHomeChart(): void {

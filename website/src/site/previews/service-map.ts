@@ -61,7 +61,7 @@ export default class Preview extends PreviewResources {
       drawNode: (ctx, node, frame) => {
         server(ctx, 12, 14, 24, "#b5afa8");
         if (frame.zoom < 0.45) return;
-        ctx.font = "600 14px 'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, sans-serif";
+        ctx.font = "600 14px 'Funnel Sans Variable', system-ui, sans-serif";
         ctx.fillStyle = "#eeece9";
         ctx.textBaseline = "middle";
         ctx.fillText(node.label ?? node.id, 46, frame.height / 2);

@@ -1,6 +1,6 @@
 import type { ChartOptions, ChartTheme, RgbaColor } from "../../../../src/index.ts";
 
-/** Site palette for chart series: flame first, then hues that stay distinct on the warm dark background. */
+/** Site palette for chart series: flame first, then hues that stay distinct on the dark background. */
 export const SITE_SERIES: Readonly<Record<"flame" | "sky" | "mint" | "amber" | "violet" | "sand", RgbaColor>> = {
   flame: [0.988, 0.29, 0.02, 1],
   sky: [0.31, 0.66, 1, 1],
@@ -10,14 +10,14 @@ export const SITE_SERIES: Readonly<Record<"flame" | "sky" | "mint" | "amber" | "
   sand: [0.91, 0.79, 0.66, 1],
 };
 
-const MONO = "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-const SANS = "'IBM Plex Sans Variable', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif";
+const MONO = "'DM Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const SANS = "'Funnel Sans Variable', ui-sans-serif, system-ui, sans-serif";
 
 /** Chart theme matching the website tokens in tailwind.css. */
 export const SITE_CHART_THEME: ChartTheme = {
-  backgroundColor: "#0d0c0b",
+  backgroundColor: "#0c0d0e",
   gridColor: "rgba(238, 226, 214, 0.07)",
-  axisColor: "#8a837c",
+  axisColor: "#989ba2",
   axisFont: `11px ${MONO}`,
   seriesColors: Object.values(SITE_SERIES),
   tooltipBackgroundColor: "rgba(25, 23, 21, 0.96)",
@@ -26,7 +26,7 @@ export const SITE_CHART_THEME: ChartTheme = {
   legendBackgroundColor: "rgba(19, 17, 16, 0.92)",
   legendBorderColor: "#2a2623",
   legendTextColor: "#eeece9",
-  legendMutedTextColor: "#8a837c",
+  legendMutedTextColor: "#989ba2",
   legendFont: `12px/1.4 ${SANS}`,
   titleColor: "#eeece9",
   titleFont: `600 14px ${SANS}`,

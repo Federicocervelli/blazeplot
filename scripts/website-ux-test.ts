@@ -67,9 +67,11 @@ try {
     await wait("page.querySelector('[data-home-resume]')");
     await js("page.querySelector('[data-home-resume]').click()");
     await wait("!page.querySelector('[data-home-resume]')");
-    await js("page.querySelector('[data-home-option=\"data:static\"]').click()");
-    await wait("!page.querySelector('[data-home-resume]')");
-    await check("page.querySelectorAll('canvas').length === 1", "switching data mode replaces the chart cleanly");
+    await check("page.querySelectorAll('canvas').length === 1 && !page.querySelector('[data-home-option], [data-renderer], .readout')", "one live chart without a toolbar or readout");
+    await check("pageHost.homeChart.getSeriesState().length === 3 && pageHost.homeChart.getSeriesState().every(s => s.mode === 'area')", "home shows the multi-series chart");
+    await check("parseFloat(getComputedStyle(page.querySelector('h1')).fontSize) >= 48", "home retains its display heading");
+    await check("getComputedStyle(page.querySelector('.hero')).borderBottomWidth === '0px'", "the hero flows directly into the streaming example");
+    await screenshot("home-desktop");
   });
   await run("toolbar", async () => {
     await resize(390);
@@ -77,6 +79,9 @@ try {
     await check("!page.querySelector('[data-live-advanced]').open", "advanced controls initially collapsed");
     await check("!page.querySelector('[data-live-stream]').closest('details')", "stream control remains immediately available");
     await js("page.querySelector('[data-live-advanced] summary').click()");
+    await check("page.querySelector('[data-live-overlay]').hidden", "stats stay out of the plot by default");
+    await js("page.querySelector('[data-live-perf-toggle]').click()");
+    await check("page.querySelector('[data-live-overlay]').checkVisibility()", "stats remain available on demand");
     await check("page.querySelector('[data-live-theme]').checkVisibility()", "advanced settings are available on expansion");
     await js("page.querySelector('[data-live-theme]').value = 'light'; page.querySelector('[data-live-theme]').dispatchEvent(new Event('change'))");
     await check("page.querySelector('[data-live-preview-root]').dataset.previewTheme === 'light'", "theme still works inside advanced settings");
@@ -85,7 +90,7 @@ try {
   await run("preview-context", async () => {
     await resize(390);
     await goto("/previews/mobile", "blazeplot-previews");
-    await check("page.querySelector('h1').textContent === 'Mobile' && page.querySelector('header h1 + p').textContent.includes('pinch')", "mobile demo explains gestures");
+    await check("page.querySelector('h1').textContent === 'Mobile' && page.querySelector('header p').textContent.includes('pinch')", "mobile demo explains gestures");
     await check("page.querySelector('header a').getAttribute('href') === '/docs/theming-and-layout'", "preview links to its guide");
     await goto("/previews/linked", "blazeplot-previews");
     await check("page.querySelector('header a').getAttribute('href') === '/docs/examples#linked-charts'", "guide includes relevant section");
@@ -93,15 +98,73 @@ try {
     await check("!page.textContent.includes('chart.addHistogram')", "preview instructions appear once");
     await resize(1280);
     await goto("/previews/linked", "blazeplot-previews");
-    await check("page.querySelector('h1').checkVisibility() && page.querySelector('aside a[aria-current=page]').textContent.trim() === 'Linked charts'", "desktop shows the demo title and marks it in the sidebar");
+    await check("page.querySelector('h1').checkVisibility() && page.querySelector('header select').value === 'linked' && !page.querySelector('aside')", "demo picker matches the current route");
     await check("page.querySelector('header a[href*=\"github.com\"]').href.endsWith('/website/src/site/previews/features.ts')", "demo links to its source file");
+    await js("const picker = page.querySelector('header select'); picker.value = 'mobile'; picker.dispatchEvent(new Event('change'))");
+    await wait("location.pathname === '/previews/mobile' && page.querySelector('[data-preview-chart=mobile] canvas')");
+    await js("history.back()");
+    await wait("page.querySelector('header select').value === 'linked' && page.querySelector('[data-preview-chart=feature-linked] canvas')");
+  });
+  await run("benchmarks", async () => {
+    for (const width of [390, 1280]) {
+      await resize(width);
+      await goto("/docs/benchmarks", "blazeplot-docs");
+      await check("!page.querySelector('aside') && page.querySelector('article table') && document.documentElement.scrollWidth <= innerWidth", "benchmark table fits the report layout");
+      await check("page.querySelector('.table-wrap').scrollWidth <= page.querySelector('.table-wrap').clientWidth", "summary values fit without sideways scrolling");
+      await screenshot(`benchmarks-${width}`);
+      await js("page.querySelector('nav a[href$=\"benchmark-results\"]').click()");
+      await wait("page.querySelector('.benchmark-index option[value=scoreboard]') && page.querySelector('#scoreboard')");
+      await check("document.documentElement.scrollWidth <= innerWidth", "results keep horizontal scrolling inside tables");
+      await screenshot(`results-${width}`);
+      await js("const sections = page.querySelector('.benchmark-index'); sections.value = 'scoreboard'; sections.dispatchEvent(new Event('change'))");
+      await wait("location.hash === '#scoreboard' && page.activeElement?.id === 'scoreboard'");
+    }
+  });
+  await run("home-phone", async () => {
+    await goto("/", "blazeplot-home");
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    for (const [width, height] of [[320, 640], [390, 844]] as const) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+      await js("document.fonts.ready.then(() => Promise.all(page.getAnimations().map(animation => animation.finished))).then(() => true)");
+      await wait("page.querySelector('[data-home-chart] canvas') && innerWidth === " + width);
+      await check("document.documentElement.scrollWidth <= innerWidth && [...page.querySelectorAll('pre')].every(el => el.scrollWidth <= el.clientWidth)", "phone layout and code fit without horizontal scrolling");
+      await check("page.querySelector('[data-home-chart]').getBoundingClientRect().bottom <= innerHeight", "chart fits on the first screen");
+      await screenshot(`home-${width}`);
+      await js("pageHost.homeChart.pan({ dx: 0.1, dy: 0 })");
+      await wait("page.querySelector('[data-home-resume]')");
+      const point = await js(`(() => {
+        const r = page.querySelector('[data-home-resume]').getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })()`);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await wait("pageHost.homeChart.getFollowXState() === 'following' && !page.querySelector('[data-home-resume]')");
+    }
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  });
+  await run("home-benchmarks", async () => {
+    await goto("/", "blazeplot-home");
+    await check("[...page.querySelectorAll('.bench-modes button')].map(el => el.textContent.trim()).join(',') === 'Pan,Stream,First render'", "homepage shows the three featured benchmarks");
+    for (const width of [320, 390, 1280]) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+      await wait("innerWidth === " + width);
+      await js("document.fonts.ready.then(() => true)");
+      await js("page.querySelector('.bench').scrollIntoView({block:'center', behavior:'instant'})");
+      for (const [index, unit] of ["fps", "ms", "ms"].entries()) {
+        await js(`page.querySelectorAll('.bench-modes button')[${index}].click()`);
+        await wait(`page.querySelectorAll('.bench-modes button')[${index}].ariaPressed === 'true'`);
+        await check(`[...page.querySelectorAll('.bench-value small')].every(el => el.textContent === '${unit}') && page.querySelectorAll('.bench-row').length === 4`, "each benchmark lists four results with units");
+        await check("document.documentElement.scrollWidth <= innerWidth && [...page.querySelectorAll('.bench-track span')].every(el => el.offsetWidth > 0 && el.offsetWidth <= el.parentElement.offsetWidth)", "bars fit within the plot");
+        if (index === 0) await screenshot(`comparison-${width}`);
+      }
+    }
   });
   await run("home", async () => {
     await resize(390);
     await goto("/", "blazeplot-home");
     await check("!page.querySelector('article') && page.textContent.includes('npm install blazeplot')", "homepage has focused installation content");
     await check("page.querySelectorAll('h1').length === 1 && page.querySelector('a[href=\"/previews\"]')", "homepage has one headline and links to the demos");
-    await check("page.querySelectorAll('dl').length === 2 && page.querySelectorAll('dl > div').length >= 4", "benchmark highlights render from benchmarks/latest.json");
+    await check("page.querySelectorAll('.bench-row').length === 4", "benchmark highlights render from benchmarks/latest.json");
     await check("page.querySelector('.home-copy-button svg') && page.querySelector('.home-copy-button').textContent.trim() === ''", "homepage copy control is an icon-only button in the code box");
     await check("page.querySelector('.home-install-code [role=status]').classList.contains('sr-only')", "copy feedback stays visually hidden but accessible");
     await js("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedInstall = text; } } }); page.querySelector('.home-copy-button').click()");
@@ -124,31 +187,29 @@ try {
     await check("site.shadowRoot.querySelector('footer').textContent.includes('Portfolio')", "secondary links remain available in footer");
   });
   await run("drawers", async () => {
-    for (const [route, component] of [["/docs/overview", "blazeplot-docs"], ["/previews/mobile", "blazeplot-previews"]]) {
-      await resize(390);
-      await goto(route!, component!);
-      await js("window.trigger = site.shadowRoot.querySelector('blazeplot-topbar').shadowRoot.querySelector('button'); trigger.focus(); trigger.click()");
-      await wait("page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
-      await screenshot(component! + "-drawer");
-      await check("document.body.style.overflow === 'hidden'", "modal prevents background scrolling");
-      // Native modal dialogs cycle through the browser UI (document.body) once per lap, so a fixed
-      // Tab count can land on that stop depending on how many drawer links exist. Never let focus
-      // rest on the page behind the drawer, and take one more Tab if it stopped on the browser stop.
-      for (let i = 0; i < 21; i++) {
-        if (i >= 20 && await js("document.activeElement === document.body") !== true) break;
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-      }
-      await check("page.activeElement === page.querySelector('site-drawer') || page.querySelector('site-drawer').contains(page.activeElement)", "tab focus remains in drawer");
-      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      await wait("!page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
-      await check("document.body.style.overflow === '' && trigger.getRootNode().activeElement === trigger", "escape restores scrolling and focus");
-      await js("trigger.click()");
-      await wait("page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
-      await resize(1280);
-      await wait("!page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
+    await resize(390);
+    await goto("/docs/overview", "blazeplot-docs");
+    await js("window.trigger = site.shadowRoot.querySelector('blazeplot-topbar').shadowRoot.querySelector('button'); trigger.focus(); trigger.click()");
+    await wait("page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
+    await screenshot("blazeplot-docs-drawer");
+    await check("document.body.style.overflow === 'hidden'", "modal prevents background scrolling");
+    // Native modal dialogs cycle through the browser UI (document.body) once per lap, so a fixed
+    // Tab count can land on that stop depending on how many drawer links exist. Never let focus
+    // rest on the page behind the drawer, and take one more Tab if it stopped on the browser stop.
+    for (let i = 0; i < 21; i++) {
+      if (i >= 20 && await js("document.activeElement === document.body") !== true) break;
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     }
+    await check("page.activeElement === page.querySelector('site-drawer') || page.querySelector('site-drawer').contains(page.activeElement)", "tab focus remains in drawer");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await wait("!page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
+    await check("document.body.style.overflow === '' && trigger.getRootNode().activeElement === trigger", "escape restores scrolling and focus");
+    await js("trigger.click()");
+    await wait("page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
+    await resize(1280);
+    await wait("!page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open");
   });
   await run("copy-contents", async () => {
     await goto("/docs/overview", "blazeplot-docs");
@@ -213,23 +274,43 @@ try {
   await run("follow-helper", async () => {
     await resize(1280);
     await goto("/", "blazeplot-home");
-    for (const mode of ["line", "multi", "ohlc"]) {
-      await js(`page.querySelector('[data-home-option="mode:${mode}"]').click()`);
-      await wait("pageHost.homeChart?.getFollowXState() === 'following'");
-      await check("Math.abs((pageHost.homeChart.getViewport().xMax - pageHost.homeChart.getViewport().xMin) - 419) < 0.01", "live window retains its original span");
-      await js("pageHost.homeChart.pan({dx:0.1,dy:0})");
-      await wait("page.querySelector('[data-home-resume]')");
-      await js("page.querySelector('[data-home-resume]').click()");
-      await wait("pageHost.homeChart.getFollowXState() === 'following' && !page.querySelector('[data-home-resume]')");
-      await check("Number.isFinite(pageHost.homeChart.getViewport().yMin)", "each chart mode retains a valid Y range");
+    for (const [width, deviceScaleFactor] of [[1280, 1], [390, 1], [390, 2]] as const) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor, mobile: width === 390 });
+      await wait(`innerWidth === ${width} && devicePixelRatio === ${deviceScaleFactor}`);
+      await check(`(async () => {
+        const canvas = page.querySelector('[data-home-chart] canvas');
+        const chart = pageHost.homeChart;
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await document.fonts.ready;
+        await frame();
+        await frame();
+        const start = chart.getViewport();
+        for (let i = 0; i < 16; i++) {
+          await frame();
+          const view = chart.getViewport();
+          const offset = (view.xMin - start.xMin) * canvas.width / 419;
+          if (Math.abs(view.xMax - view.xMin - 419) > 0.01 || Math.abs(offset - Math.round(offset)) > 0.001) return false;
+          if (view.yMin !== start.yMin || view.yMax !== start.yMax) return false;
+        }
+        return chart.getViewport().xMin > start.xMin;
+      })()`, `live chart scrolls in whole device pixels at ${width}px and DPR ${deviceScaleFactor}`);
     }
+  });
+  await run("home-reduced-motion", async () => {
+    await goto("/", "blazeplot-home", `
+      const media = window.matchMedia.bind(window);
+      window.matchMedia = query => query === "(prefers-reduced-motion: reduce)" ? media("all") : media(query);
+    `);
+    await check("pageHost.homeChart.getFollowXState() === 'paused'", "reduced motion starts with the plot at rest");
+    await js("page.querySelector('[data-home-resume]').click()");
+    await wait("pageHost.homeChart.getFollowXState() === 'following' && pageHost.homeChart.getViewport().xMax > 419");
   });
   await run("control-styles", async () => {
     await resize(390);
     await goto("/", "blazeplot-home");
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-    await js("page.querySelector('[data-home-option=\"data:static\"]').focus()");
-    await check("getComputedStyle(page.querySelector('[data-home-option=\"data:static\"]')).outlineStyle !== 'none'", "keyboard focus is visibly outlined");
+    await js("page.querySelector('.home-copy-button').focus()");
+    await check("getComputedStyle(page.querySelector('.home-copy-button')).outlineStyle !== 'none'", "keyboard focus is visibly outlined");
     await check("getComputedStyle(page.querySelector('a[href=\"/docs/overview\"]')).borderTopStyle === 'solid'", "utility borders render inside shadow roots");
     await check("page.querySelector('a[href=\"/docs/overview\"]').getBoundingClientRect().height >= 36", "controls have usable height");
     await check("getComputedStyle(pageHost).getPropertyValue('--muted').trim() === '#b5afa8'", "muted text uses the shared readable token");
@@ -272,7 +353,7 @@ try {
     for (const [path, component] of [["/", "blazeplot-home"], ["/docs/overview#quick-start", "blazeplot-docs"], ["/previews/mobile", "blazeplot-previews"], ["/previews/features", "blazeplot-previews"]]) {
       await goto(path!, component!);
       await check("!page.querySelector('[role=alert]')", "production route loads without errors");
-      if (component !== "blazeplot-home") await check("page.querySelector('site-drawer')?.shadowRoot?.querySelector('dialog') && !page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open", "production registers and hides the closed drawer");
+      if (component === "blazeplot-docs") await check("page.querySelector('site-drawer')?.shadowRoot?.querySelector('dialog') && !page.querySelector('site-drawer').shadowRoot.querySelector('dialog').open", "production registers and hides the closed drawer");
       if (component === "blazeplot-previews") await check("page.querySelector('h1').getBoundingClientRect().top < 180", "production preview navigation stays compact");
       if (path!.includes('#')) await wait("page.activeElement?.id === 'quick-start'");
     }

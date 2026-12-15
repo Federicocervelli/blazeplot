@@ -1,6 +1,8 @@
 export type Section = "home" | "docs" | "previews";
-export type HomeDataMode = "static" | "streaming";
-export type HomeChartMode = "line" | "ohlc" | "multi";
+export function isBenchmarkPage(slug: string): boolean {
+  return slug === "benchmarks" || slug === "benchmark-results";
+}
+
 export type PreviewId = "live" | "sensor" | "features" | "histogram" | "linked" | "server-sampled" | "flamechart" | "render-loop" | "mobile" | "service-map" | "social-network";
 
 export interface PreviewLink {
@@ -14,17 +16,17 @@ export interface PreviewLink {
 }
 
 export const PREVIEWS: readonly PreviewLink[] = [
-  { title: "Live performance", id: "live", group: "Streaming", description: "Dense streaming data across line, area, scatter, bar, and OHLC series. Pause the stream, follow the latest samples, or open the advanced panel to tune rates and export a screenshot.", docs: "performance-recipes", source: "live.ts" },
-  { title: "Sensor stream", id: "sensor", group: "Streaming", description: "Irregular sensor samples with dropouts on two Y axes. Pan back into history, then resume live to return to the latest reading.", docs: "live-data", source: "sensor.ts" },
-  { title: "Server-sampled", id: "server-sampled", group: "Streaming", description: "Server-side min/max buckets from the Binance public API next to a live 5s candle feed built from trades. This demo connects to Binance.", docs: "examples#server-sampled-min-max-buckets", source: "server-sampled.ts" },
-  { title: "Feature gallery", id: "features", group: "Interaction", description: "Area, line, and scatter series with annotations, a navigator, and a toggleable legend. Hover for values; hold Ctrl and drag to measure.", docs: "built-in-plugins", source: "features.ts" },
-  { title: "Linked charts", id: "linked", group: "Interaction", description: "Two panels sharing one X range, the lower one on a log scale. Pan or zoom either chart and the other follows.", docs: "examples#linked-charts", source: "features.ts" },
-  { title: "Mobile", id: "mobile", group: "Interaction", description: "Drag to pan, pinch to zoom, and double-tap to reset. On desktop, scroll to zoom or Shift-drag to pan.", docs: "theming-and-layout", source: "mobile.ts" },
-  { title: "Histogram", id: "histogram", group: "Chart types", description: "Binned values drawn as bars. Hover a bar to inspect its bucket range and frequency; scroll to zoom.", docs: "examples#histogram", source: "histogram.ts" },
-  { title: "Flame chart", id: "flamechart", group: "Chart types", description: "A synthetic execution trace rendered with the flamegraph plugin. Hover a frame for details and scroll to zoom.", docs: "built-in-plugins", source: "flamechart.ts" },
-  { title: "Service map", id: "service-map", group: "Graphs", description: "Services as cards with icons, arrows, and moving traffic on the busy links, drawn with the graph plugin. Drag a card, scroll to zoom, or drag the background to pan.", docs: "built-in-plugins#graphs-of-nodes-and-edges", source: "service-map.ts" },
-  { title: "Social network", id: "social-network", group: "Graphs", description: "20,000 people and 100,000 friendships in communities, with hubs and bridges between them. Edges are drawn by level of detail: zoom in and the haze resolves into single lines.", docs: "built-in-plugins#large-graphs", source: "social-network.ts" },
-  { title: "Render loop", id: "render-loop", group: "Rendering", description: "On-demand and continuous rendering side by side. Append a sample or move the viewport and compare the render counters.", docs: "performance-recipes", source: "render-loop.ts" },
+  { title: "Live performance", id: "live", group: "Streaming", description: "Adjust the sample window or pause the stream to inspect a frame.", docs: "performance-recipes", source: "live.ts" },
+  { title: "Sensor stream", id: "sensor", group: "Streaming", description: "Pan back to inspect gaps in readings on two Y axes.", docs: "live-data", source: "sensor.ts" },
+  { title: "Server-sampled", id: "server-sampled", group: "Streaming", description: "Compare min/max buckets with 5-second candles from the Binance public API.", docs: "examples#server-sampled-min-max-buckets", source: "server-sampled.ts" },
+  { title: "Feature gallery", id: "features", group: "Interaction", description: "Hover for values. Hold Ctrl and drag to measure.", docs: "built-in-plugins", source: "features.ts" },
+  { title: "Linked charts", id: "linked", group: "Interaction", description: "Pan or zoom either chart to move both along the X axis.", docs: "examples#linked-charts", source: "features.ts" },
+  { title: "Mobile", id: "mobile", group: "Interaction", description: "Drag to pan, pinch to zoom and double-tap to reset.", docs: "theming-and-layout", source: "mobile.ts" },
+  { title: "Histogram", id: "histogram", group: "Chart types", description: "Hover over a bar for its range and frequency. Scroll to zoom.", docs: "examples#histogram", source: "histogram.ts" },
+  { title: "Flame chart", id: "flamechart", group: "Chart types", description: "Hover over a frame for its duration. Scroll to zoom.", docs: "built-in-plugins", source: "flamechart.ts" },
+  { title: "Service map", id: "service-map", group: "Graphs", description: "Drag a service to move it. Drag the background to pan.", docs: "built-in-plugins#graphs-of-nodes-and-edges", source: "service-map.ts" },
+  { title: "Social network", id: "social-network", group: "Graphs", description: "Zoom in to see individual connections among 20,000 people and 100,000 friendships.", docs: "built-in-plugins#large-graphs", source: "social-network.ts" },
+  { title: "Render loop", id: "render-loop", group: "Rendering", description: "Append a sample or pan to compare render counts.", docs: "performance-recipes", source: "render-loop.ts" },
 ] as const;
 
 export const PREVIEW_GROUPS: readonly string[] = [...new Set(PREVIEWS.map((preview) => preview.group))];

@@ -38,6 +38,7 @@ const DOC_ROUTE_BY_SOURCE_PATH: Readonly<Record<string, string>> = Object.fromEn
 export interface RenderMarkdownOptions {
   readonly sourcePath?: string;
   readonly tableOfContents?: boolean;
+  readonly stackTables?: boolean;
 }
 
 export function renderMarkdown(markdown: string, options: RenderMarkdownOptions = {}): string {
@@ -254,7 +255,10 @@ function renderTable(rows: readonly string[][], options: RenderMarkdownOptions =
   const hasVisibleHead = head.some((cell) => cell.trim() !== "");
   const headHtml = hasVisibleHead ? `<thead><tr>${head.map((cell) => `<th>${parseInline(cell, options)}</th>`).join("")}</tr></thead>` : "";
   const bodyHtml = body
-    .map((row) => `<tr>${row.map((cell) => `<td>${parseInline(cell, options)}</td>`).join("")}</tr>`)
+    .map((row) => `<tr>${row.map((cell, index) => {
+      const label = options.stackTables && index > 1 ? ` data-column="${escapeAttribute(head[index] ?? "")}"` : "";
+      return `<td${label}>${parseInline(cell, options)}</td>`;
+    }).join("")}</tr>`)
     .join("");
   return `<div class="table-wrap"><table>${headHtml}<tbody>${bodyHtml}</tbody></table></div>`;
 }
