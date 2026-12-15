@@ -167,7 +167,11 @@ jobs:
       options: --ipc=host
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
+      # The shared setup action needs `unzip`, which the image lacks; npm installs the same pinned Bun without apt.
+      - name: Setup Bun and dependencies
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p "require('./package.json').packageManager")"
+          bun install --frozen-lockfile
       # Headless Firefox on Linux finds no GL driver; headed under Xvfb gets Mesa software WebGL2.
       - run: xvfb-run -a bun run test:cross-browser --headed firefox
         env:
