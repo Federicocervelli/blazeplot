@@ -7,7 +7,7 @@ import { compareEngines, CROSS_ENGINE_THRESHOLDS, IDENTICAL_THRESHOLDS } from ".
 import type { CrossEngineKind, CrossEngineResult } from "./cross-engine.js";
 import { decodePng, diffImages, encodePng, measureInk } from "./png-image.js";
 import type { RgbaImage } from "./png-image.js";
-import { CdpClient, attachConsoleLogging, createTarget, evaluate, readPositiveInteger, resolveChrome, sleep, spawnChrome, startVite, waitForHttp } from "./browser-harness.js";
+import { CdpClient, attachConsoleLogging, closeTarget, createTarget, evaluate, readPositiveInteger, resolveChrome, sleep, spawnChrome, startVite, waitForHttp } from "./browser-harness.js";
 
 interface Options {
   cases: string[];
@@ -362,8 +362,6 @@ async function runMode(mode: RendererMode, index: number, base: Options, serverU
         const probeRect = check.probe === "flamegraph" ? rects.flamegraph : check.probe === "graph" ? rects.graph : rects.plot;
         if (!probeRect) throw new Error(`No probe region for ${caseName}`);
         const probeImage = await captureRegion(cdp, probeRect);
-        await evaluate(cdp, "window.__blazeplotVisualTest.setGridVisible(true)", false);
-        await sleep(RENDER_SETTLE_MS);
         const ink = measureInk(probeImage, INK_TOLERANCE);
         if (ink.ratio < check.minInkRatio) {
           await writeFile(join(options.outDir, `${caseName}.probe.png`), encodePng(probeImage));
@@ -375,6 +373,8 @@ async function runMode(mode: RendererMode, index: number, base: Options, serverU
         summary.push(result);
         let baselineNote = "";
         if (check.baseline) {
+          await evaluate(cdp, "window.__blazeplotVisualTest.setGridVisible(true)", false);
+          await sleep(RENDER_SETTLE_MS);
           const region = check.baseline.region === "chart" ? rects.root : rects.plot;
           const actual = await captureRegion(cdp, region);
           const outcome = await checkBaseline(caseName, actual, (check.baseline.maxDiffRatio ?? BASELINE_MAX_DIFF_RATIO) * diffFactor, options);
@@ -393,6 +393,8 @@ async function runMode(mode: RendererMode, index: number, base: Options, serverU
         console.error(`✗ ${label}${caseName}: ${message}`);
       } finally {
         cdp.close();
+        // Finished pages would keep their contexts and animation frames and slow down the remaining cases.
+        if (!options.keepBrowser) await closeTarget(options.debugPort, target.id).catch(() => undefined);
       }
     }
 
