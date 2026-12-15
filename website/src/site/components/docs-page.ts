@@ -5,7 +5,7 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 import { DOC_NAV_SECTIONS, DOC_PAGES, type DocPage } from "../../docs.ts";
 import { renderMarkdown } from "../../markdown.ts";
-import { appHref, REPO_URL } from "../shared.ts";
+import { appHref, isBenchmarkPage, REPO_URL } from "../shared.ts";
 
 import { showChartFallback } from "../charts/dom.ts";
 import { siteStyles } from "../styles.ts";
@@ -87,15 +87,69 @@ export class BlazeplotDocsPage extends LitElement {
     try {
       const markdown = await this.doc.loadMarkdown();
       if (generation !== this.loadGeneration) return;
-      this.markdown = renderMarkdown(markdown, { sourcePath: this.doc.sourcePath, tableOfContents: true });
+      const benchmark = isBenchmarkPage(this.doc.slug);
+      // The generated files also contain repository maintenance instructions.
+      const content = benchmark ? markdown.replace(/^This page is generated from .*$/m, "") : markdown;
+      this.markdown = renderMarkdown(content, {
+        sourcePath: this.doc.sourcePath,
+        tableOfContents: !benchmark,
+        stackTables: this.doc.slug === "benchmarks",
+      });
       await this.updateComplete;
     } catch {
       if (generation === this.loadGeneration) this.loadError = true;
     }
   }
 
+  private renderArticle(): TemplateResult {
+    return html`
+      <article class="article" @click=${copyCode}>
+        ${this.loadError
+          ? html`<p role="alert">Could not load this guide. <button class="link" @click=${() => { this.ready = this.loadDoc(); }}>Try again</button></p>`
+          : this.markdown
+            ? unsafeHTML(this.markdown)
+            : html`<p role="status" class="text-fg-3">Loading guide…</p>`}
+      </article>
+    `;
+  }
+
+  private jumpToSection(event: Event): void {
+    const select = event.currentTarget as HTMLSelectElement;
+    if (!select.value) return;
+    const heading = this.renderRoot.querySelector<HTMLElement>(`#${CSS.escape(select.value)}`);
+    if (location.hash === `#${select.value}`) {
+      heading?.scrollIntoView();
+      heading?.focus({ preventScroll: true });
+    } else {
+      location.hash = select.value;
+    }
+    select.value = "";
+  }
+
+  private renderBenchmarks(): TemplateResult {
+    const summary = this.doc.slug === "benchmarks";
+    return html`
+      <div class="site-wrap benchmark-report" ?data-summary=${summary}>
+        <nav aria-label="Benchmarks">
+          <a href=${appHref("docs/benchmarks")} aria-current=${summary ? "page" : nothing}>Overview</a>
+          <a href=${appHref("docs/benchmark-results")} aria-current=${!summary ? "page" : nothing}>Full results</a>
+          ${summary ? html`<a href=${appHref("docs/benchmark-results#methodology")}>Methodology</a>` : html`
+            <select class="benchmark-index" aria-label="Jump to section" @change=${this.jumpToSection}>
+              <option value="">Sections</option>
+              ${this.toc.map(entry => html`
+                <option value=${entry.id}>${entry.level === 3 ? "— " : ""}${entry.text}</option>
+              `)}
+            </select>
+          `}
+        </nav>
+        ${this.renderArticle()}
+      </div>
+    `;
+  }
+
   override render(): TemplateResult {
     const doc = this.doc;
+    if (isBenchmarkPage(doc.slug)) return this.renderBenchmarks();
     const section = DOC_NAV_SECTIONS.find((candidate) => candidate.slugs.includes(doc.slug));
     const index = ORDERED_PAGES.findIndex((page) => page.slug === doc.slug);
     const previous = index > 0 ? ORDERED_PAGES[index - 1] : undefined;
@@ -117,13 +171,7 @@ export class BlazeplotDocsPage extends LitElement {
               <span aria-hidden="true">/</span>
               <span>${section?.title ?? "Reference"}</span>
             </nav>
-            <article class="article" @click=${copyCode}>
-              ${this.loadError
-                ? html`<p role="alert">Could not load this guide. <button class="link" @click=${() => { this.ready = this.loadDoc(); }}>Try again</button></p>`
-                : this.markdown
-                  ? unsafeHTML(this.markdown)
-                  : html`<p role="status" class="text-fg-3">Loading guide…</p>`}
-            </article>
+            ${this.renderArticle()}
             <footer class="mt-16 border-t border-line pt-6">
               <a class="inline-flex items-center gap-2 text-sm text-fg-3 hover:text-fg" href=${`${REPO_URL}/blob/main/${doc.sourcePath}`} target="_blank" rel="noreferrer">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>

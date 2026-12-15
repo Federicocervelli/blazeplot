@@ -1,25 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="tonal" data-motion="live">
   <head>
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
     <meta charset="UTF-8" />
+    <link rel="preload" href="../node_modules/@fontsource-variable/funnel-display/files/funnel-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="BlazePlot is a WebGL2 charting library for dense and live time series: GPU rendering, min/max level of detail, ring-buffer streaming, and optional plugins." />
-    <meta name="theme-color" content="#0d0c0b" />
+    <meta name="theme-color" content="#0c0d0e" />
     <meta property="og:title" content="BlazePlot — WebGL2 charts for dense and live time series" />
     <meta property="og:description" content="GPU rendering, min/max level of detail, ring-buffer streaming, and optional plugins. MIT licensed." />
     <meta property="og:type" content="website" />
     <title>BlazePlot — WebGL2 charts for dense and live time series</title>
     <link rel="icon" href="%BASE_URL%favicon.ico" sizes="any" />
     <style>
-      :root { color-scheme: dark; background: #0d0c0b; }
+      :root { color-scheme: dark; background: #0c0d0e; }
       * { box-sizing: border-box; }
       html { scroll-behavior: smooth; scroll-padding-top: 72px; }
       @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-      body { margin: 0; min-width: 320px; background: #0d0c0b; color: #eeece9; font-family: "IBM Plex Sans Variable", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      body { margin: 0; min-width: 320px; background: #0c0d0e; color: #eeece9; font-family: "Funnel Sans Variable", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
       ::selection { background: rgb(252 74 5 / 35%); }
     </style>
   </head>
   <body>
+    <!-- Software · split · BlazePlot orange on graphite · Funnel / DM Mono · nav-centre · footer-dark · close-type · space · tonal · dots -->
     <blazeplot-site></blazeplot-site>
     <script type="module" src="./src/main.ts"></script>
   </body>

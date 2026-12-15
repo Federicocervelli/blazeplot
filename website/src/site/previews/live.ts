@@ -46,7 +46,7 @@ export default class Preview extends PreviewResources {
     let t = 0;
     let viewSamples = VIEW_SAMPLES;
     let appendRate = DEFAULT_APPEND_RATE;
-    let previewStartTime = Date.now();
+    let previewStartTime = Date.now() - VIEW_SAMPLES * 1000 / DEFAULT_APPEND_RATE;
     let dataGeneration = 0;
     // oxlint-disable-next-line no-unused-vars -- frame counter is reset/incremented but not currently read
     let frames = 0;
@@ -57,7 +57,6 @@ export default class Preview extends PreviewResources {
     let streaming = true;
     let streamClockStartedAt = performance.now();
     let syncX = true;
-    let showPerfPanel = true;
     let currentTheme: PreviewTheme = "default";
     const dateFormatter = new Intl.DateTimeFormat(undefined, {
       month: "short",
@@ -236,7 +235,13 @@ export default class Preview extends PreviewResources {
         });
       }
       t = batch.end;
-      appendedSinceStats += batch.batchSize;
+      if (batch.start === 0 && dataGeneration === 0) {
+        // Initial history is generated in one batch and is not part of the measured stream.
+        syncStreamClock();
+        lastStatsAt = performance.now();
+      } else {
+        appendedSinceStats += batch.batchSize;
+      }
       frames++;
       workerPending = false;
       dataWorker.postMessage({ type: "release", buffers: release }, release);
@@ -248,13 +253,6 @@ export default class Preview extends PreviewResources {
       const elapsedMs = now - lastStatsAt;
       const actualAppendRate = (appendedSinceStats * 1000) / elapsedMs;
       chart.getFrameStats(chartStats);
-      overlay.toggleAttribute("hidden", !showPerfPanel);
-      if (!showPerfPanel) {
-        frames = 0;
-        appendedSinceStats = 0;
-        lastStatsAt = now;
-        return;
-      }
       overlayText.textContent = [
         `status: ${streaming ? workerPending ? "worker pending" : "streaming" : "paused"}`,
         `engine: ${chart.renderer}${chart.rendererInfo.fallbackFrom ? ` (fell back from ${chart.rendererInfo.fallbackFrom})` : ""}`,
@@ -315,7 +313,10 @@ export default class Preview extends PreviewResources {
     addListener(followToggle, "change", () => { followLive = followToggle.checked; });
     addListener(streamToggle, "change", () => { const nextStreaming = streamToggle.checked; if (nextStreaming === streaming) return; streaming = nextStreaming; if (streaming) syncStreamClock(); });
     addListener(syncXToggle, "change", () => { syncX = syncXToggle.checked; });
-    addListener(perfToggleButton, "click", () => { showPerfPanel = !showPerfPanel; perfToggleButton.textContent = showPerfPanel ? "Hide stats" : "Show stats"; if (!showPerfPanel) overlayText.textContent = ""; });
+    addListener(perfToggleButton, "click", () => {
+      overlay.hidden = !overlay.hidden;
+      perfToggleButton.textContent = overlay.hidden ? "Show stats" : "Hide stats";
+    });
     addListener(axesSelect, "change", () => {
       if (axesSelect.value === "off") chart.setAxes(false);
       else {
@@ -328,6 +329,8 @@ export default class Preview extends PreviewResources {
 
     installSeries();
     configureWorker();
+    workerPending = true;
+    dataWorker.postMessage({ type: "generate", batchSize: VIEW_SAMPLES, generation: dataGeneration });
     viewSamplesInput.max = String(MAX_VIEW_SAMPLES);
     viewSamplesInput.value = String(viewSamples);
     appendRateInput.value = String(appendRate);

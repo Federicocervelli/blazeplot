@@ -1,7 +1,7 @@
 import { LitElement, html, nothing, type TemplateResult } from "lit";
 import { DOC_PAGES, getDocPage } from "./docs.ts";
 import { defineBlazeplotTopbar } from "./site/components/site-topbar.ts";
-import { appHref, appRouteFromHash, appRouteFromPath, PREVIEWS, REPO_URL, type PreviewId, type Section } from "./site/shared.ts";
+import { appHref, appRouteFromHash, appRouteFromPath, isBenchmarkPage, PREVIEWS, REPO_URL, type PreviewId, type Section } from "./site/shared.ts";
 import logoUrl from "./blazeplot-dark-cropped.png";
 import { siteStyles } from "./site/styles.ts";
 
@@ -48,8 +48,8 @@ export class BlazeplotSite extends LitElement {
     return html`
       <div class="flex min-h-screen flex-col bg-bg font-sans text-[15px] leading-normal text-fg antialiased" @click=${this.handleRouteClick} @preview-select=${this.handlePreviewSelect}>
         <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-surface focus:px-3 focus:py-2" @click=${this.skipToMain}>Skip to content</a>
-        <blazeplot-topbar class="sticky top-0 z-50 block" .section=${this.section}></blazeplot-topbar>
-        <main id="main" tabindex="-1" class="w-full flex-1 outline-none">
+        <blazeplot-topbar class="sticky top-0 z-50 block" .section=${this.section === "docs" && isBenchmarkPage(doc.slug) ? "benchmarks" : this.section}></blazeplot-topbar>
+        <main id="main" tabindex="-1" class="min-h-[calc(100svh-var(--header-h))] w-full flex-1 outline-none">
           ${this.loadedSections.has("home") && this.section === "home" ? html`<blazeplot-home class="block"></blazeplot-home>` : nothing}
           ${this.loadedSections.has("docs") && this.section === "docs" ? html`<blazeplot-docs class="block" .doc=${doc}></blazeplot-docs>` : nothing}
           ${this.loadedSections.has("previews") && this.section === "previews" ? html`<blazeplot-previews class="block" .previewId=${this.previewId}></blazeplot-previews>` : nothing}
@@ -83,10 +83,10 @@ export class BlazeplotSite extends LitElement {
     ];
     return html`
       <footer class="border-t border-line bg-bg" aria-label="Project links">
-        <div class="mx-auto grid max-w-[1440px] gap-10 px-6 py-12 sm:grid-cols-[1fr_auto] sm:px-8">
+        <div class="site-wrap mx-auto grid gap-10 py-16 sm:grid-cols-[1fr_auto]">
           <div class="max-w-[280px]">
             <img src=${logoUrl} alt="BlazePlot" width="96" height="24" class="h-[22px] w-auto opacity-90" />
-            <p class="mt-3 text-sm text-fg-3">WebGL2 charts for dense and live time series. Released under the <a class="text-fg-2 hover:text-fg" href=${`${REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT license</a>.</p>
+            <p class="mt-3 text-sm text-fg-3"><a class="text-fg-2 hover:text-fg" href=${`${REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT license</a></p>
           </div>
           <div class="grid grid-cols-2 gap-8 text-sm sm:grid-cols-3 sm:gap-16">
             ${columns.map((column) => html`
