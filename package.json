@@ -174,10 +174,10 @@
     "test:website": "bun scripts/website-ux-test.ts && bun run pages:build && bun scripts/website-ux-test.ts production"
   },
   "devDependencies": {
-    "@fontsource-variable/funnel-display": "^5.3.1",
-    "@fontsource-variable/funnel-sans": "^5.3.1",
-    "@fontsource/dm-mono": "^5.3.1",
-    "@happy-dom/global-registrator": "^20.14.5",
+    "@fontsource-variable/funnel-display": "^6.0.0",
+    "@fontsource-variable/funnel-sans": "^6.0.0",
+    "@fontsource/dm-mono": "^6.0.0",
+    "@happy-dom/global-registrator": "^21.0.4",
     "@tailwindcss/vite": "^4.3.0",
     "@types/bun": "^1.3.14",
     "@types/react": "^19.2.14",
